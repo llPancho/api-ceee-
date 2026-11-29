@@ -6,3 +6,4 @@ services:
     shm_size: '1gb'
     environment:
       - GITHUB_TOKEN=${GITHUB_TOKEN}
+

@@ -20,6 +20,7 @@ REPO = "llPancho/api-ceee"
 CAMINHO_NO_REPO = "dados/dados_ceee.json"
 BRANCH = "main"
 INTERVALO_SEGUNDOS = 15 * 60  # 15 minutos
+TEST_ONCE = os.getenv("TEST_ONCE", "false").lower() in ("true", "1", "sim", "s")
 # =================================================
 
 def agora_brasilia(formato="%Y-%m-%d %H:%M:%S") -> str:
@@ -119,7 +120,11 @@ def extrair_dados_ceee():
 
 
 def main():
-    print(" Início do monitoramento CEEE (intervalo: 15 minutos)...")
+    if TEST_ONCE:
+        print("🧪 Modo de teste único ativado (executará 1 ciclo e finalizará)...")
+    else:
+        print(" Início do monitoramento CEEE (intervalo: 15 minutos)...")
+
     while True:
         try:
             dados = extrair_dados_ceee()
@@ -127,6 +132,10 @@ def main():
         except Exception as e:
             print(f"❌ Ocorreu um erro no ciclo atual: {e}")
         
+        if TEST_ONCE:
+            print("\n✅ Teste de ciclo único finalizado com sucesso!")
+            break
+
         print(" Aguardando 15 minutos para a próxima checagem...")
         time.sleep(INTERVALO_SEGUNDOS)
 
