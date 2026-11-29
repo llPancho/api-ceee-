@@ -1,6 +1,5 @@
 @echo off
 setlocal
-chcp 65001 >nul
 cd /d "%~dp0"
 title Monitoramento CEEE - Teste Local
 
@@ -9,18 +8,16 @@ echo             MONITORAMENTO CEEE - AMBIENTE DE TESTE
 echo ================================================================
 echo.
 
-:: 1. Verifica se o .env existe
 if not exist ".env" (
-    echo [AVISO] Arquivo .env não encontrado!
-    echo Crie o arquivo .env contendo a variável GITHUB_TOKEN antes de continuar.
+    echo [AVISO] Arquivo .env nao encontrado no diretorio atual!
+    echo Certifique-se de que o arquivo .env existe nesta pasta.
     echo.
     pause
     exit /b 1
 )
 
-:: 2. Verifica se o ambiente virtual (.venv) existe
 if not exist ".venv\Scripts\python.exe" (
-    echo [INFO] Ambiente virtual .venv não encontrado. Configurando automaticamente...
+    echo [INFO] Ambiente virtual .venv nao encontrado. Configurando automaticamente...
     where uv >nul 2>&1
     if %errorlevel% equ 0 (
         echo [INFO] Criando venv com uv...
@@ -45,17 +42,12 @@ echo   [2] Monitoramento continuo (Executa agora e a cada 15 minutos)
 echo   [3] Atualizar dependencias e Playwright
 echo   [4] Sair
 echo.
-set /p OPCAO="Digite a opcao desejada [1-4]: "
+choice /c 1234 /n /m "Digite a opcao desejada [1-4]: "
 
-if "%OPCAO%"=="1" goto TESTE_UNICO
-if "%OPCAO%"=="2" goto CONTINUO
-if "%OPCAO%"=="3" goto ATUALIZAR
-if "%OPCAO%"=="4" goto SAIR
-
-echo.
-echo Opcao invalida. Tente novamente.
-echo.
-goto MENU
+if errorlevel 4 goto SAIR
+if errorlevel 3 goto ATUALIZAR
+if errorlevel 2 goto CONTINUO
+if errorlevel 1 goto TESTE_UNICO
 
 :TESTE_UNICO
 cls
