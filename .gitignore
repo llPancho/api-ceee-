@@ -9,3 +9,10 @@ __pycache__/
 .coverage
 htmlcov/
 
+# Arquivos locais
+.env.*
+!.env.example
+*.log
+*.exe
+*.dll
+dados_teste.json
