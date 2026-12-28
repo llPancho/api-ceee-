@@ -8,9 +8,9 @@ echo             MONITORAMENTO CEEE - AMBIENTE DE TESTE
 echo ================================================================
 echo.
 
-if not exist ".env" (
+if not exist ".env" if not exist "..\.env" (
     echo [AVISO] Arquivo .env nao encontrado no diretorio atual!
-    echo Certifique-se de que o arquivo .env existe nesta pasta.
+    echo Copie o arquivo .env.example para .env e preencha o GITHUB_TOKEN.
     echo.
     pause
     exit /b 1
@@ -19,14 +19,19 @@ if not exist ".env" (
 if not exist ".venv\Scripts\python.exe" (
     echo [INFO] Ambiente virtual .venv nao encontrado. Configurando automaticamente...
     where uv >nul 2>&1
-    if %errorlevel% equ 0 (
-        echo [INFO] Criando venv com uv...
-        uv venv .venv
-        uv pip install -r requirements.txt
-    ) else (
+    if errorlevel 1 (
         echo [INFO] Criando venv com python...
         py -m venv .venv
         .venv\Scripts\python.exe -m pip install -r requirements.txt
+    ) else (
+        echo [INFO] Criando venv com uv...
+        uv venv .venv
+        uv pip install -r requirements.txt
+    )
+    if errorlevel 1 (
+        echo [ERRO] Falha ao instalar as dependencias.
+        pause
+        exit /b 1
     )
     echo [INFO] Instalando navegador Chromium do Playwright...
     .venv\Scripts\playwright.exe install chromium

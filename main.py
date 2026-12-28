@@ -1,13 +1,19 @@
 import base64
-from datetime import datetime
 import json
 import os
+import sys
 import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
 import requests
 from dotenv import load_dotenv
 from playwright.sync_api import Error as PlaywrightError, sync_playwright
+
 load_dotenv()
-from datetime import datetime, timezone, timedelta
+
+# Evita erro ao imprimir acentos e emojis no terminal do Windows
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 # Fuso horário fixo de Brasília (UTC-3)
 TZ_BRASILIA = timezone(timedelta(hours=-3))
@@ -16,11 +22,17 @@ TZ_BRASILIA = timezone(timedelta(hours=-3))
 
 # ================= CONFIGURAÇÕES =================
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
-REPO = "llPancho/api-ceee"
+REPO = os.getenv("GITHUB_REPO") or "llPancho/api-ceee"
 CAMINHO_NO_REPO = "dados/dados_ceee.json"
-BRANCH = "main"
+BRANCH = os.getenv("GITHUB_BRANCH") or "main"
 URL_CEEE = "https://ceee.equatorialenergia.com.br/monitoramento-de-interrupcoes/"
 INTERVALO_SEGUNDOS = 15 * 60  # 15 minutos
+TIMEOUT_HTTP = 30  # segundos
+
+# Fontes opcionais. Se as duas estiverem vazias, usa a captura pela página.
+ARQUIVO_DADOS = os.getenv("ARQUIVO_DADOS")  # JSON local, para desenvolvimento
+CEEE_API_URL = os.getenv("CEEE_API_URL")  # API autorizada pela CEEE
+CEEE_API_KEY = os.getenv("CEEE_API_KEY")
 TEST_ONCE = os.getenv("TEST_ONCE", "false").lower() in ("true", "1", "sim", "s")
 # =================================================
 
@@ -40,7 +52,7 @@ def salvar_ou_substituir_no_github(dados):
     }
 
     # 1. Verifica se o arquivo já existe para obter seu SHA e conteúdo atual
-    res_get = requests.get(url, headers=headers, params={"ref": BRANCH})
+    res_get = requests.get(url, headers=headers, params={"ref": BRANCH}, timeout=TIMEOUT_HTTP)
     sha = None
     conteudo_novo_json = json.dumps(dados, indent=2, ensure_ascii=False)
     
@@ -55,7 +67,7 @@ def salvar_ou_substituir_no_github(dados):
             return
 
     elif res_get.status_code != 404:
-        print(f"⚠️ Aviso ao consultar repositório ({res_get.status_code}): {res_get.text}")
+        raise RuntimeError(f"Erro ao consultar o repositório ({res_get.status_code}): {res_get.text}")
 
     # 2. Converte para Base64
     conteudo_base64 = base64.b64encode(conteudo_novo_json.encode("utf-8")).decode("utf-8")
@@ -71,11 +83,11 @@ def salvar_ou_substituir_no_github(dados):
         payload["sha"] = sha
 
     # 4. Envia o commit via PUT
-    res_put = requests.put(url, headers=headers, json=payload)
+    res_put = requests.put(url, headers=headers, json=payload, timeout=TIMEOUT_HTTP)
     if res_put.status_code in [200, 201]:
         print(f" Sucesso! Commit realizado às {agora} (Horário de Brasília).")
     else:
-        print(f"❌ Erro ao commitar no GitHub ({res_put.status_code}): {res_put.text}")
+        raise RuntimeError(f"Erro ao commitar no GitHub ({res_put.status_code}): {res_put.text}")
 
 
 def extrair_dados_ceee():
@@ -85,7 +97,7 @@ def extrair_dados_ceee():
             headless=False,
             args=[
                 "--disable-blink-features=AutomationControlled",
-                "--start-maximized",
+                *([] if sys.platform == "win32" else ["--start-maximized"]),
                 "--no-sandbox",
                 "--disable-dev-shm-usage"
             ]
@@ -98,6 +110,16 @@ def extrair_dados_ceee():
         )
 
         page = context.new_page()
+
+        # No Windows, minimiza a janela para não atrapalhar quem está usando o PC
+        if sys.platform == "win32":
+            cdp = context.new_cdp_session(page)
+            janela = cdp.send("Browser.getWindowForTarget")["windowId"]
+            cdp.send("Browser.setWindowBounds", {
+                "windowId": janela,
+                "bounds": {"windowState": "minimized"}
+            })
+            cdp.detach()
 
         page.add_init_script("""
             Object.defineProperty(navigator, 'webdriver', {
@@ -140,6 +162,22 @@ def extrair_dados_ceee():
             browser.close()
 
 
+def obter_dados():
+    """Lê os dados do arquivo local, da API autorizada ou da página, nessa ordem."""
+    if ARQUIVO_DADOS:
+        print(f"\n[{agora_brasilia('%H:%M:%S')}] Lendo arquivo local...")
+        return json.loads(Path(ARQUIVO_DADOS).read_text(encoding="utf-8"))
+    if CEEE_API_URL:
+        print(f"\n[{agora_brasilia('%H:%M:%S')}] Consultando a API autorizada...")
+        headers = {"Accept": "application/json"}
+        if CEEE_API_KEY:
+            headers["Authorization"] = f"Bearer {CEEE_API_KEY}"
+        res = requests.get(CEEE_API_URL, headers=headers, timeout=TIMEOUT_HTTP)
+        res.raise_for_status()
+        return res.json()
+    return extrair_dados_ceee()
+
+
 def main():
     if TEST_ONCE:
         print("🧪 Modo de teste único ativado (executará 1 ciclo e finalizará)...")
@@ -148,12 +186,17 @@ def main():
 
     while True:
         try:
-            dados = extrair_dados_ceee()
+            dados = obter_dados()
             salvar_ou_substituir_no_github(dados)
+            sucesso = True
         except Exception as e:
+            sucesso = False
             print(f"❌ Ocorreu um erro no ciclo atual: {e}")
         
         if TEST_ONCE:
+            if not sucesso:
+                print("\n❌ Teste de ciclo único finalizado com erro.")
+                sys.exit(1)
             print("\n✅ Teste de ciclo único finalizado com sucesso!")
             break
 
